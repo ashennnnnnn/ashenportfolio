@@ -247,12 +247,53 @@ footer{border-top:1px solid var(--line);padding:1.8rem 0 2.5rem;color:var(--mute
   var wave=document.getElementById('wave'), audio=document.getElementById('audio'),
       btn=document.getElementById('play'), time=document.getElementById('time'),
       player=document.getElementById('player'), bars=[], last=-1;
-  peaks.forEach(function(p,i){
-    var b=document.createElement('i');
-    b.style.setProperty('--h',Math.round(p*100)+'%');
-    b.style.setProperty('--n',i);
-    wave.appendChild(b); bars.push(b);
-  });
+  function renderPeaks(values){
+    bars.forEach(function(b){b.remove()});
+    bars=[];
+    values.forEach(function(p,i){
+      var b=document.createElement('i');
+      b.style.setProperty('--h',Math.round(p*100)+'%');
+      b.style.setProperty('--n',i);
+      wave.appendChild(b); bars.push(b);
+    });
+    last=-1;
+    paint();
+  }
+  renderPeaks(peaks);
+
+  // Rebuild the waveform from the current MP3 automatically.
+  (function(){
+    var AudioContext=window.AudioContext||window.webkitAudioContext;
+    if(!AudioContext) return;
+    var context=new AudioContext();
+    fetch(audio.src).then(function(response){
+      if(!response.ok) throw new Error('Could not load audio');
+      return response.arrayBuffer();
+    }).then(function(buffer){
+      return context.decodeAudioData(buffer);
+    }).then(function(decoded){
+      var channel=decoded.getChannelData(0), count=108;
+      var chunk=Math.floor(channel.length/count), raw=[], max=0;
+      for(var i=0;i<count;i++){
+        var start=i*chunk, end=(i===count-1)?channel.length:(i+1)*chunk;
+        var peak=0;
+        for(var j=start;j<end;j++){
+          var value=Math.abs(channel[j]);
+          if(value>peak) peak=value;
+        }
+        raw.push(peak);
+        if(peak>max) max=peak;
+      }
+      var generated=raw.map(function(value){
+        return Math.max(0.06,Math.round((max?value/max:0)*100)/100);
+      });
+      renderPeaks(generated);
+      context.close();
+    }).catch(function(error){
+      console.warn('Waveform generation failed; using fallback waveform.',error);
+      context.close();
+    });
+  })();
   function fmt(s){s=Math.floor(s||0);return Math.floor(s/60)+':'+('0'+s%60).slice(-2)}
   function paint(){
     var d=audio.duration||1, f=audio.currentTime/d, n=Math.floor(f*bars.length);
